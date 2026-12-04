@@ -9,7 +9,7 @@ const signUpValidation = (req, res, next)=>{
         }),
          lastName: Joi.string().trim().pattern(new RegExp("^[A-Za-z]{3,}$")).required().messages({
             "any.required": "Last Name is Required",
-            "string.empty": "PLease input your FirstNAme",
+            "string.empty": "PLease input your Last Name",
             "string.pattern.base": "Last name must be Alphabets and must be 3 characters long",
         }),
         email: Joi.string().email().required().messages({
@@ -52,7 +52,7 @@ const verifyEmailValidation = (req, res, next)=>{
         }),
         otp: Joi.string().pattern(new RegExp(/^\d{6}$/)).required().trim().messages({
             "string.empty": "Please enter your OTP",
-            "string.pattern.base": "OTP must be at least 6 characters",
+            "string.pattern.base": "OTP must be exactly 6 characters",
             "any.required": "Please input your OTP",
         }),
 
@@ -127,7 +127,7 @@ const resetPasswordValidation = (req, res, next)=>{
         }),
         otp: Joi.string().pattern(new RegExp(/^\d{6}$/)).required().trim().messages({
             "string.empty": "Please enter your OTP",
-            "string.pattern.base": "OTP must be at least 6 characters",
+            "string.pattern.base": "OTP must be exactly 6 characters",
             "any.required": "Please input your OTP",
         }),
         password: Joi.string().pattern(new RegExp(/^(?=.*[A-Z])(?=.*[a-z])(?=.*[!@#$%^&*(),.?":{}|<>]).{8,}$/)).required().messages({
@@ -219,7 +219,7 @@ const updateUserValidation = (req, res, next)=>{
         }),
          lastName: Joi.string().trim().pattern(new RegExp("^[A-Za-z]{3,}$")).required().messages({
             "any.required": "Last Name is Required",
-            "string.empty": "PLease input your FirstNAme",
+            "string.empty": "PLease input your Last Name",
             "string.pattern.base": "Last name must be Alphabets and must be 3 characters long",
         }),
 
