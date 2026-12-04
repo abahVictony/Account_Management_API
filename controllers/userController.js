@@ -4,6 +4,8 @@ const otpGenerator = require('otp-generator')
 const sendEmail = require('../utils/email')
 const {sendEmailTemplate, existingEmailTemplate, resendOtpTemplate} = require('../utils/emailTemplate')
 const jwt = require('jsonwebtoken')
+const fs = require('fs')
+const cloudinary = require('cloudinary')
 
 exports.signUp = async (req, res) => {
     try {
@@ -29,6 +31,8 @@ exports.signUp = async (req, res) => {
 
         if (user && !user.isVerified ) {
             const otp = await otpGenerator.generate(6, {upperCaseAlphabets: false, lowerCaseAlphabets: false, specialChars: false})
+            const saltedRounds = await bcrypt.genSalt(10)
+            const hashedOtp = await bcrypt.hash(otp, saltedRounds)
 
             const otpExpiresAt = new Date(Date.now() + 5 * 60 * 1000)
 
@@ -37,12 +41,13 @@ exports.signUp = async (req, res) => {
             const emailContent = {
             name: fullName,
             email: user.email,
-            subject: "Welcome To The Curve Africa",
+            subject: "Welcome To Abah Pay",
             htmlContent: sendEmailTemplate(fullName, otp, otpExpiresAt.toLocaleString())
 
         }
         await sendEmail(emailContent)
-        user.otp = otp,
+        user.otp = hashedOtp;
+        user.otpExpiresAt = otpExpiresAt
         await user.save()
 
             return res.status(400).json({
@@ -56,7 +61,7 @@ exports.signUp = async (req, res) => {
             })
         }
 
-        const saltedRounds = await bcrypt.genSalt(12);
+        const saltedRounds = await bcrypt.genSalt(10);
         const hashedPassword = await bcrypt.hash(password, saltedRounds)
         
         const otp = await otpGenerator.generate(6, {upperCaseAlphabets: false, lowerCaseAlphabets: false, specialChars: false})
@@ -67,7 +72,7 @@ exports.signUp = async (req, res) => {
         const data = {
             firstName,
             lastName,
-            email,
+            email: email.toLowerCase(),
             password: hashedPassword,
             otp:hashedOtp,
             otpExpiresAt
@@ -154,7 +159,7 @@ exports.verifyEmail = async(req, res) => {
 exports.login = async(req, res) => {
     try {
         const {email, password} = req.body
-        const user = await userModel.findOne({email:email.toLowerCase()})
+        const user = await userModel.findOne({email:email.toLowerCase()}).select('-password -otp -otpExpiresAt')
 
         if (!user) {
            return res.status(400).json({
@@ -180,7 +185,7 @@ exports.login = async(req, res) => {
         const token = await jwt.sign({
             id: user._id, 
             email: user.email
-        }, process.env.JWT_SECRET, {expiresIn: '30 minutes'})
+        }, process.env.JWT_SECRET, {expiresIn: '30m'})
 
         res.status(200).json({
             message: 'Login Successful',
@@ -200,7 +205,7 @@ exports.forgotPassword = async (req, res) => {
         const user = await userModel.findOne({email:email.toLowerCase()})
 
         if (!user) {
-           return res.status(400).json({
+           return res.status(200).json({
             message: 'A code has been sent to your email. Please check your inbox'
         })
         }
@@ -266,7 +271,7 @@ exports.resetPassword = async (req, res) => {
         //     })
         // }
 
-        const saltedRounds = await bcrypt.genSalt(12)
+        const saltedRounds = await bcrypt.genSalt(10)
         const hashedPassword = await bcrypt.hash(password, saltedRounds)
 
         user.password = hashedPassword;
@@ -340,7 +345,7 @@ exports.resendOtp = async (req, res) => {
         const saltedRounds = await bcrypt.genSalt(10)
         const hashedOtp = await bcrypt.hash(otp, saltedRounds)
 
-        const otpExpiresAt = new Date(Date.now() + 5 * 60 * 1000).toLocaleString()
+        const otpExpiresAt = new Date(Date.now() + 5 * 60 * 1000)
 
         user.otp = hashedOtp
         user.otpExpiresAt = otpExpiresAt
@@ -379,7 +384,13 @@ exports.retrieveUserProfile = async(req, res)=> {
 
         res.status(200).json({
             message: 'User Retrieved Successful',
-            data: user
+            data: {
+                "firstName": user.firstName,
+                "lastName": user.lastName,
+                "email": user.email,
+                "isVerified": user.isVerified,
+                "profilePicture": user.profilePicture
+            }
         })
     } catch (error) {
         res.status(500).json({
@@ -388,3 +399,87 @@ exports.retrieveUserProfile = async(req, res)=> {
     }
 }
 
+exports.updateUser = async (req, res) => {
+    try {
+        const {id} = req.user;
+        const {firstName, lastName} = req.body
+
+        const data = {
+            firstName,
+            lastName
+        }
+
+        const updatedUser = await userModel.findByIdAndUpdate(id, data, {new: true})
+
+        res.status(200).json({
+            message: 'User Updated Successfully',
+            data: {
+                "firstName": updatedUser.firstName,
+                "lastName": updatedUser.lastName,
+                "email": updatedUser.email,
+                "isVerified": updatedUser.isVerified,
+                "profilePicture": updatedUser.profilePicture
+            }
+        })
+    } catch (error) {
+        res.status(500).json({
+            error: error.message
+        })
+    }
+}
+
+exports.uploadOrUpdateUserProfile = async (req, res) => {
+    try {
+        const {id} = req.user
+        const file = req.file
+        const  user = await userModel.findById(id)
+
+        if (!file) {
+            return res.status(400).json({
+                message: 'No File Was Uploaded'
+            })
+        }
+
+        if (!user) {
+            return res.status(404).json({
+                message: 'User Not Found'
+            })
+        }
+        const result = await cloudinary.uploader.upload(file.path);
+
+        if (user.profilePicture && user.profilePicture.imageId) {
+                 await cloudinary.uploader.destroy(user.profilePicture.imageId);
+            }
+
+
+        if (fs.existsSync(file.path)) {
+            fs.unlinkSync(file.path);
+        }
+
+
+        const updatedUser = await userModel.findByIdAndUpdate(id, {
+                profilePicture: {
+                    imagePath: result.secure_url,
+                    imageId: result.public_id
+                }}, {new: true})
+
+        res.status(200).json({
+            message: 'User Profile Picture Uploaded Successfull',
+            data: {
+                "firstName": updatedUser.firstName,
+                "lastName": updatedUser.lastName,
+                "email": updatedUser.email,
+                "isVerified": updatedUser.isVerified,
+                "profilePicture": updatedUser.profilePicture
+            }
+        })
+
+    } catch (error) {
+        if (req.file && fs.existsSync(req.file.path)) {
+            fs.unlinkSync(req.file.path);
+        }
+         res.status(500).json({
+            error: error.message
+        })
+    }
+}
